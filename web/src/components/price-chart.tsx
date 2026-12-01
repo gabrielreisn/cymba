@@ -15,7 +15,7 @@ const ranges: { range: ChartRange; label: string }[] = [
   { range: "1y", label: "1A" },
   { range: "5y", label: "5A" },
 ];
-const refreshSeconds = 30;
+const refreshSeconds = 60;
 const symbols: Record<string, string> = { BRL: "R$", USD: "US$" };
 
 const number = (x: number, digits = 2) => x.toLocaleString("pt-BR", { minimumFractionDigits: digits, maximumFractionDigits: digits });

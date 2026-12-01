@@ -32,7 +32,7 @@ const symbols = new Map<string, string>(
 async function chart(ticker: string, symbol: string, range: ChartRange): Promise<ChartData | null> {
   "use cache";
   // Intraday ranges refresh often; daily and weekly bars hardly change during a session.
-  cacheLife(range === "1d" ? { stale: 15, revalidate: 15, expire: 120 } : range === "5d" ? { stale: 60, revalidate: 60, expire: 600 } : { stale: 600, revalidate: 600, expire: 3600 });
+  cacheLife(range === "1d" ? { stale: 60, revalidate: 60, expire: 300 } : range === "5d" ? { stale: 60, revalidate: 60, expire: 600 } : { stale: 600, revalidate: 600, expire: 3600 });
   const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=${range}&interval=${intervals[range]}&includePrePost=false`;
   const response = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" } });
   if (!response.ok) return null;
@@ -57,6 +57,15 @@ async function chart(ticker: string, symbol: string, range: ChartRange): Promise
   };
 }
 
+// Today's range: about a minute stale at most. 5 days: bars every 15 minutes. Longer ranges: daily or weekly bars, which
+// change once a day, so the CDN keeps them for an hour.
+function cacheControl(range: ChartRange) {
+  if (range === "1d") return "public, s-maxage=60, stale-while-revalidate=60";
+  if (range === "5d") return "public, s-maxage=300, stale-while-revalidate=300";
+  if (range === "1mo") return "public, s-maxage=600, stale-while-revalidate=600";
+  return "public, s-maxage=3600, stale-while-revalidate=3600";
+}
+
 export async function GET(request: NextRequest, { params }: RouteContext<"/api/chart/[ticker]">) {
   const ticker = (await params).ticker.toUpperCase();
   const symbol = symbols.get(ticker);
@@ -64,5 +73,5 @@ export async function GET(request: NextRequest, { params }: RouteContext<"/api/c
   if (!symbol || !(range in intervals)) return NextResponse.json({ error: "unknown ticker or range" }, { status: 404 });
   const data = await chart(ticker, symbol, range);
   if (!data) return NextResponse.json({ error: "prices unavailable" }, { status: 502 });
-  return NextResponse.json(data, { headers: { "Cache-Control": `public, s-maxage=${range === "1d" ? 15 : 60}, stale-while-revalidate=60` } });
+  return NextResponse.json(data, { headers: { "Cache-Control": cacheControl(range) } });
 }

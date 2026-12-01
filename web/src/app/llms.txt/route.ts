@@ -1,3 +1,4 @@
+import { cacheLife } from "next/cache";
 import catalog from "@/data/app-features.json";
 import { allAssetPages } from "@/lib/assets";
 import { absoluteUrl, siteName } from "@/lib/site";
@@ -7,6 +8,7 @@ import { absoluteUrl, siteName } from "@/lib/site";
 
 async function llmsText() {
   "use cache";
+  cacheLife("max"); // Built from the repo's content, which only changes on deploy.
   const pages = await allAssetPages();
   const section = (title: string, list: string) => [
     `## ${title}`,
