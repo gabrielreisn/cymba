@@ -308,10 +308,16 @@ final class AIChat {
 struct AIPage: View {
     let chat: AIChat
     @State private var draft = ""
-    @FocusState private var focused: Bool
+    /// Bumped to put the cursor in the composer.
+    @State private var focusRequest = 0
+    @State private var composerHeight = ComposerTextView.lineHeight
+    /// Answers shown as the model wrote them instead of rendered Markdown, to copy them as plain text.
+    @State private var plainText: Set<UUID> = []
 
     /// The conversation and the composer share one centered column.
     private static let columnWidth: CGFloat = 760
+    /// The composer grows with its text up to this height (about ten lines), then scrolls.
+    private static let composerMaxHeight: CGFloat = 200
 
     private static var suggestions: [String] {
         [String(localized: "How many times did I take an Uber this month?"),
@@ -336,8 +342,7 @@ struct AIPage: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .toolbar { AIToolbar(chat: chat) { focused = true } }
-        .onAppear { focused = true }
+        .toolbar { AIToolbar(chat: chat) { focusRequest += 1 } }
         // The local model holds about 1 GB while loaded; it reloads in about half a second.
         .task { await chat.local.refresh() }
         .onDisappear { chat.releaseLocalModel() }
@@ -415,13 +420,32 @@ struct AIPage: View {
                 }
             }
             bubbleText(message)
-            if let timing = message.timing { timingLine(timing) }
+            HStack(spacing: 12) {
+                if let timing = message.timing { timingLine(timing) }
+                if showsFormatSwitch(message) { formatSwitch(message) }
+            }
         }
     }
 
-    /// Inline markdown (bold, italics) keeps list markers as typed; "* " and "- " at a line's start become bullets.
-    private static func bullets(_ text: String) -> String {
-        text.replacingOccurrences(of: #"(?m)^(\s*)[*-] "#, with: "$1• ", options: .regularExpression)
+    private func showsFormatSwitch(_ message: AIChat.Message) -> Bool {
+        message.role == .assistant && !message.failed && !message.text.isEmpty
+            && (plainText.contains(message.id) || MarkdownBlock.hasFormatting(message.text))
+    }
+
+    /// Switches one answer between rendered Markdown and the text as the model wrote it.
+    private func formatSwitch(_ message: AIChat.Message) -> some View {
+        let plain = plainText.contains(message.id)
+        let title: LocalizedStringKey = plain ? "Show formatted" : "Show as plain text"
+        let help: LocalizedStringKey = plain ? "Render the answer's Markdown: headings, lists and tables" : "Show the answer exactly as the model wrote it, to copy it"
+        return Button {
+            if plain { plainText.remove(message.id) } else { plainText.insert(message.id) }
+        } label: {
+            Label(title, systemImage: plain ? "textformat" : "doc.plaintext")
+        }
+        .buttonStyle(.borderless)
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .help(help)
     }
 
     private func timingLine(_ t: AIChat.Timing) -> some View {
@@ -445,8 +469,8 @@ struct AIPage: View {
             Group {
                 if message.text.isEmpty {
                     ProgressView().controlSize(.small).padding(.vertical, 2)
-                } else if message.role == .assistant, let markdown = try? AttributedString(markdown: Self.bullets(message.text), options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) {
-                    Text(markdown)
+                } else if message.role == .assistant, !message.failed, !plainText.contains(message.id) {
+                    MarkdownText(text: message.text)
                 } else {
                     Text(message.text)
                 }
@@ -462,15 +486,8 @@ struct AIPage: View {
     }
 
     private var composer: some View {
-        HStack(alignment: .center, spacing: 10) {
-            TextField("Ask anything", text: $draft, axis: .vertical)
-                .textFieldStyle(.plain)
-                .font(.body)
-                .lineLimit(1...6)
-                .focused($focused)
-                .onSubmit { send(draft) }
-                .padding(.horizontal, 14).padding(.vertical, 13)
-                .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
+        HStack(alignment: .bottom, spacing: 10) {
+            editor
             if chat.isResponding {
                 Button { chat.stop() } label: { Image(systemName: "stop.circle.fill").font(.system(size: 30)) }
                     .buttonStyle(.plain)
@@ -481,7 +498,7 @@ struct AIPage: View {
                     .foregroundStyle(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.tint))
                     .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .keyboardShortcut(.return, modifiers: .command)
-                    .help("Send (⌘↩)")
+                    .help("Send (↩)")
             }
         }
         // At least 10% of the page on each side, and never wider than the conversation above it.
@@ -489,6 +506,24 @@ struct AIPage: View {
         .padding(.top, 12)
         .padding(.bottom, 24)
         .frame(maxWidth: .infinity)
+    }
+
+    /// Return sends, Shift-Return starts a new line. One line when empty, growing with the text up to
+    /// `composerMaxHeight`, then it scrolls.
+    private var editor: some View {
+        ComposerTextView(text: $draft, contentHeight: $composerHeight, maxHeight: Self.composerMaxHeight,
+                         focusRequest: focusRequest) { send(draft) }
+            .frame(height: min(composerHeight, Self.composerMaxHeight))
+            .overlay(alignment: .topLeading) {
+                if draft.isEmpty {
+                    Text("Ask anything · ⇧↩ for a new line")
+                        .font(.body).foregroundStyle(.tertiary)
+                        .padding(.leading, 5)  // The text view's line fragment padding.
+                        .allowsHitTesting(false)
+                }
+            }
+            .padding(.horizontal, 9).padding(.vertical, 13)
+            .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
     }
 
     private func send(_ text: String) {

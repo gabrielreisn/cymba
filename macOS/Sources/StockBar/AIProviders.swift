@@ -355,6 +355,8 @@ enum AIToolbox {
     static let spendingDescription = "Totals the user's spending in a period: by category (with limits) and top places. Use for 'how much did I spend', 'where does my money go'."
     static let overviewDescription = "The user's portfolio totals by asset class, today's change, largest stock positions, and dividends received this year and coming up."
     static let holdingsDescription = "Lists the user's positions of one kind: stocks (quantity, value, price, average price, gain), bonds (CDB, LCI, LCA: rate, maturity, value, what they earned this month and since purchase) or funds."
+    static let allocationDescription = "The share (%) and value of each area of the whole portfolio, over every position: fixed income vs variable income vs other, and in detail fixed income by indexer (inflation IPCA+, fixed rate/prefixado, floating/pós-fixado CDI), Brazilian equities, US stocks/ETFs and other (FIP). Names each fund and where it counts; positions lists every position. Amounts come formatted and raw, to regroup with calculate. Use for allocation, distribution, diversification, 'quanto % tenho em'. Put tickers the user wants on their own line (like IAU for gold, IBIT for bitcoin) in separate."
+    static let calculateDescription = "Does arithmetic exactly: + - * / and parentheses over the raw numbers other tools return (like 1234.56, never 'R$ 1.234,56'). Use it for every sum, difference, share or average the tools don't give directly, such as moving a fund to another area. format: money for reais, percent when the result is a fraction of 1 (0.304 → 30,4%)."
 
     private static func string(_ description: String, _ values: [String]? = nil) -> [String: Any] {
         var schema: [String: Any] = ["type": "string", "description": description]
@@ -392,6 +394,17 @@ enum AIToolbox {
             "properties": ["kind": string("Which positions", ["stocks", "bonds", "funds"]),
                            "indexer": string("Bonds only. fixed: prefixado, pré-fixado, taxa fixa. cdi: pós-fixado, % do CDI. ipca: IPCA+, inflação.", ["fixed", "cdi", "ipca"])],
         ]),
+        Spec(name: "portfolioAllocation", description: allocationDescription, parameters: [
+            "type": "object",
+            "properties": ["separate": ["type": "array", "items": ["type": "string"],
+                                        "description": "Tickers the user wants on their own line, like IAU for gold or IBIT for bitcoin."],
+                           "positions": ["type": "boolean", "description": "List every position with its area and raw value, to move single tickers or bonds between areas."]],
+        ]),
+        Spec(name: "calculate", description: calculateDescription, parameters: [
+            "type": "object", "required": ["expression"],
+            "properties": ["expression": string("Arithmetic over raw numbers from the tools, like (247928.63 + 160041.86) / 1342603.91"),
+                           "format": string("How to show the result: money (reais), percent (the result is a fraction of 1) or number", ["money", "percent", "number"])],
+        ]),
     ]
 
     /// Answers one tool call, with the line shown under the answer.
@@ -417,6 +430,19 @@ enum AIToolbox {
             return (String(localized: "Spending") + " · " + (text("month") ?? AIPeriod.label(period)), await data.spendingSummary(period: period, month: text("month")))
         case "portfolioOverview":
             return (String(localized: "Portfolio"), data.portfolioOverview())
+        case "portfolioAllocation":
+            // An array from most models; some send "IAU, IBIT" as one string.
+            let raw = (a["separate"] as? [Any])?.compactMap { $0 as? String } ?? text("separate").map { [$0] } ?? []
+            var separate: [String] = []
+            for ticker in raw.flatMap({ $0.split(whereSeparator: { ", ;".contains($0) }) }).map({ $0.uppercased() }) where !separate.contains(ticker) {
+                separate.append(ticker)
+            }
+            let positions = (a["positions"] as? Bool) ?? ((a["positions"] as? String).map { $0.lowercased() == "true" } ?? false)
+            return (([String(localized: "Allocation")] + separate + (positions ? [String(localized: "every position")] : [])).joined(separator: " · "),
+                    data.allocation(separate: separate, positions: positions))
+        case "calculate":
+            let expression = text("expression") ?? ""
+            return (String(localized: "Calculation") + " · " + expression, AICalculator.answer(expression, format: text("format")))
         case "listHoldings":
             let kind = text("kind") ?? "stocks"
             return ([String(localized: "Positions"), kind, text("indexer")].compactMap { $0 }.joined(separator: " · "),

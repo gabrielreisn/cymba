@@ -544,7 +544,6 @@ final class ExpenseStore {
     /// the same for the total, and once per large purchase this month.
     func checkAlerts() {
         let month = DayKey.from(.now) / 100
-        let rows = expenses
         let spent = spending(month: month)
         var messages: [(key: String, title: String, body: String)] = []
         func check(_ key: String, name: String, spent: Double, limit: Double?) {
