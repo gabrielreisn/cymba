@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { cacheLife } from "next/cache";
 import { absoluteUrl } from "@/lib/site";
 
 // The site's agent skills: SKILL.md files in public/.well-known/agent-skills/<name>/, listed with their SHA-256 in
@@ -22,6 +23,7 @@ const skills = [
 
 export async function agentSkills() {
   "use cache";
+  cacheLife("max"); // The SKILL.md files ship with the deploy.
   return Promise.all(skills.map(async ({ name, queries }) => {
     const urlPath = `/.well-known/agent-skills/${name}/SKILL.md`;
     const file = await readFile(path.join(process.cwd(), "public", urlPath));
