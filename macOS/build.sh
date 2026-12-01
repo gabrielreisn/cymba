@@ -101,6 +101,8 @@ case "${1:-}" in
   --install)
     mkdir -p ~/Applications
     pkill -x Cymba || true
+    # Wait for the old copy to quit (up to 10 s): opening the new one while it's still exiting fails with -600.
+    for _ in {1..50}; do pgrep -x Cymba >/dev/null || break; sleep 0.2; done
     rm -rf ~/Applications/Cymba.app
     cp -R "$APP" ~/Applications/
     open ~/Applications/Cymba.app

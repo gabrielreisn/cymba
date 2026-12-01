@@ -730,3 +730,13 @@
 "No market history for %@; using the Open Finance price." = "Sem histórico de mercado para %@; usando o preço do Open Finance.";
 
 "Some asset data is missing. Check Open Finance." = "Faltam dados de ativos. Confira o Open Finance.";
+
+/* AI: composer, Markdown answers and allocation */
+"Ask anything · ⇧↩ for a new line" = "Pergunte qualquer coisa · ⇧↩ para nova linha";
+"Send (↩)" = "Enviar (↩)";
+"Show formatted" = "Mostrar formatado";
+"Show as plain text" = "Mostrar como texto simples";
+"Render the answer's Markdown: headings, lists and tables" = "Mostra a resposta formatada: títulos, listas e tabelas";
+"Show the answer exactly as the model wrote it, to copy it" = "Mostra a resposta exatamente como o modelo escreveu, para copiar";
+"Calculation" = "Cálculo";
+"every position" = "todas as posições";

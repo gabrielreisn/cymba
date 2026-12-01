@@ -146,16 +146,16 @@ struct AIData {
         let out = rows.filter { $0.kind == .spending }, into = rows.filter { $0.kind == .income }
         for (title, group) in [("Money out", out), ("Money in", into)] where !group.isEmpty {
             let largest = group.max { $0.amount < $1.amount }!
-            lines.append("\(title): \(group.count) transactions, total \(total(group).reais). Largest: \(row(largest)).")
+            lines.append("\(title): \(group.count) transactions, total \(money(total(group))). Largest: \(row(largest)).")
         }
         // Totals go over the money that left, unless the question is about money in.
         let measured = q.direction == "in" || out.isEmpty ? into : out
         if let groupBy = q.groupBy {
             lines.append("Per \(groupBy):")
-            lines += groups(measured, by: groupBy).prefix(12).map { "- \($0.name): \($0.total.reais) in \($0.count)×" }
+            lines += groups(measured, by: groupBy).prefix(12).map { "- \($0.name): \(money($0.total)) in \($0.count)×" }
         } else {
             if months.count > 1 {
-                lines.append("Per month: " + groups(measured, by: "month").map { "\($0.name) \($0.total.reais) (\($0.count)×)" }.joined(separator: "; ") + ".")
+                lines.append("Per month: " + groups(measured, by: "month").map { "\($0.name) \(money($0.total)) (\($0.count)×)" }.joined(separator: "; ") + ".")
             }
             let listed = q.largestFirst == true ? rows.sorted { $0.amount > $1.amount } : rows.sorted { $0.day > $1.day }
             lines.append(rows.count > Self.maxRows ? (q.largestFirst == true ? "Largest \(Self.maxRows):" : "Latest \(Self.maxRows):") : "All of them:")
@@ -219,7 +219,7 @@ struct AIData {
         let spending = rows.filter { $0.kind == .spending }
         let income = rows.filter { $0.kind == .income }.reduce(0) { $0 + $1.amount }
 
-        var lines = ["Spending \(day(range.from)) to \(day(range.to)) (\(range.label)): \(spending.reduce(0) { $0 + $1.amount }.reais) in \(spending.count) transactions. Money in: \(income.reais)."]
+        var lines = ["Spending \(day(range.from)) to \(day(range.to)) (\(range.label)): \(money(spending.reduce(0) { $0 + $1.amount })) in \(spending.count) transactions. Money in: \(money(income)). \(Self.rawNote)"]
         let byCategory = Dictionary(grouping: spending) { $0.categoryID }
             .map { (name: expenses.category($0.key)?.name ?? "Uncategorized", limit: expenses.category($0.key)?.limit, total: $0.value.reduce(0) { $0 + $1.amount }) }
             .sorted { $0.total > $1.total }
@@ -227,7 +227,7 @@ struct AIData {
             lines.append("By category:")
             for c in byCategory.prefix(10) {
                 let limit = c.limit.map { " (monthly limit \($0.reais))" } ?? ""
-                lines.append("- \(c.name): \(c.total.reais)\(limit)")
+                lines.append("- \(c.name): \(money(c.total))\(limit)")
             }
         }
         let byStore = Dictionary(grouping: spending) { $0.merchantKey }
@@ -235,7 +235,7 @@ struct AIData {
             .sorted { $0.total > $1.total }
         if !byStore.isEmpty {
             lines.append("Top places:")
-            for s in byStore.prefix(5) { lines.append("- \(s.name): \(s.total.reais) in \(s.count)×") }
+            for s in byStore.prefix(5) { lines.append("- \(s.name): \(money(s.total)) in \(s.count)×") }
         }
         return lines.joined(separator: "\n")
     }
@@ -253,14 +253,14 @@ struct AIData {
         let bonds = portfolio.bonds.reduce(0) { $0 + pricer.value($1).gross }
         let fundsValue = funds.holdings.reduce(0) { $0 + (funds.value($1)?.gross ?? 0) }
         let total = portfolio.totalValue + bonds + fundsValue
-        var lines = ["Portfolio: \(total.reais). Stocks, FIIs and ETFs \(portfolio.totalValue.reais) (\(portfolio.holdings.count) tickers), fixed income \(bonds.reais) (\(portfolio.bonds.count) bonds), funds \(fundsValue.reais) (\(funds.holdings.count))."]
+        var lines = ["Portfolio: \(money(total)). Stocks, FIIs and ETFs \(money(portfolio.totalValue)) (\(portfolio.holdings.count) tickers), fixed income \(money(bonds)) (\(portfolio.bonds.count) bonds), funds \(money(fundsValue)) (\(funds.holdings.count)). For shares of the portfolio by class or indexer use portfolioAllocation. \(Self.rawNote)"]
         if let change = portfolio.dayChange { lines.append("Stocks today: \(change.signedPercent).") }
         let top = portfolio.holdings.prefix(5).map { "\($0.ticker) \($0.weight.percent)" }
         if !top.isEmpty { lines.append("Largest stock positions (share of stocks): \(top.joined(separator: ", ")).") }
 
         let today = DayKey.from(.now)
         let paid = portfolio.dividends.filter { ($0.paymentDay ?? $0.recordDay) / 10_000 == today / 10_000 && ($0.paymentDay ?? $0.recordDay) <= today }
-        lines.append("Dividends and JCP this year so far: \(paid.reduce(0) { $0 + $1.amount }.reais).")
+        lines.append("Dividends and JCP this year so far: \(money(paid.reduce(0) { $0 + $1.amount })).")
         let upcoming = portfolio.dividends.filter { ($0.paymentDay ?? 0) > today }.sorted { $0.paymentDay! < $1.paymentDay! }
         if !upcoming.isEmpty {
             lines.append("Upcoming payments: " + upcoming.prefix(5).map { "\($0.ticker) \($0.amount.reais) on \(day($0.paymentDay!))" }.joined(separator: "; ") + ".")
@@ -294,11 +294,11 @@ struct AIData {
                 let value = group.reduce(0) { $0 + pricer.value($1).gross }
                 let month = group.reduce(0) { $0 + earnedThisMonth($1) }
                 let gain = group.reduce(0) { $0 + pricer.value($1).gain }
-                lines.append("\(names[key]!) total: \(group.count) bonds, \(value.reais), this month +\(month.reais), since purchase +\(gain.reais).")
+                lines.append("\(names[key]!) total: \(group.count) bonds, \(money(value)), this month +\(month.reais), since purchase +\(gain.reais).")
             }
             let rows = bonds.map { ($0, pricer.value($0)) }.sorted { $0.1.gross > $1.1.gross }
             lines += rows.prefix(12).map { b, v in
-                "- \(b.kind.rawValue) \(shortIssuer(b.issuer)), \(b.indexer.describe(b.rate)), matures \(day(b.maturityDay)): \(v.gross.reais), this month +\(earnedThisMonth(b).reais)"
+                "- \(b.kind.rawValue) \(shortIssuer(b.issuer)), \(b.indexer.describe(b.rate)), matures \(day(b.maturityDay)): \(money(v.gross)), this month +\(earnedThisMonth(b).reais)"
             }
             return lines.joined(separator: "\n")
         case "funds":
@@ -306,12 +306,16 @@ struct AIData {
             return (["Funds (\(funds.holdings.count)):"] + funds.holdings.prefix(12).map { f in
                 let v = funds.value(f)
                 let ytd = v?.ytd.map { ", \($0.signedPercent) this year" } ?? ""
-                return "- \(f.name): \(v?.gross.reais ?? "no price yet")\(ytd)"
+                return "- \(f.name) (\(funds.purpose(of: f).label)): \(v.map { money($0.gross) } ?? "no price yet")\(ytd)"
             }).joined(separator: "\n")
         default:
             guard !portfolio.holdings.isEmpty else { return "No stocks in Cymba." }
-            return (["Stocks, FIIs and ETFs (\(portfolio.holdings.count)), largest first:"] + portfolio.holdings.prefix(15).map { h in
-                var parts = ["\(h.quantity.quantity) shares", "value \((h.weight * portfolio.totalValue).reais)"]
+            let shown = min(portfolio.holdings.count, 15)
+            let header = shown < portfolio.holdings.count
+                ? "Stocks, FIIs and ETFs (\(portfolio.holdings.count)), the largest \(shown) only; for totals or shares of the portfolio use portfolioAllocation:"
+                : "Stocks, FIIs and ETFs (\(portfolio.holdings.count)), largest first:"
+            return ([header] + portfolio.holdings.prefix(15).map { h in
+                var parts = ["\(h.quantity.quantity) shares", "value \(money(h.weight * portfolio.totalValue))"]
                 if let live = portfolio.livePrice(h.ticker) {
                     parts.append("price \(live.price(for: h.ticker))")
                     if let average = h.averagePrice, average > 0 {
@@ -321,6 +325,204 @@ struct AIData {
                 }
                 return "- \(h.ticker): " + parts.joined(separator: ", ")
             }).joined(separator: "\n")
+        }
+    }
+
+    // MARK: Raw numbers
+
+    /// An amount as the user reads it, then raw for the calculate tool ("R$ 1.234,56 (raw 1234.56)"), so the model
+    /// can regroup and combine figures exactly. Hidden values stay hidden: no raw amount when they are.
+    func money(_ value: Double) -> String {
+        Privacy.isOn ? value.reais : "\(value.reais) (raw \(Self.raw(value)))"
+    }
+
+    /// A share of a total, formatted and as a raw fraction of 1 ("15,1% (raw 0.1511)").
+    func share(_ fraction: Double) -> String { "\(fraction.percent) (raw \(String(format: "%.4f", fraction)))" }
+
+    nonisolated static func raw(_ value: Double) -> String { String(format: "%.2f", value) }
+
+    nonisolated static let rawNote = "Raw numbers are plain decimals for the calculate tool (amounts in reais, shares as fractions of 1); show the formatted ones to the user."
+
+    // MARK: Allocation
+
+    /// Where a position counts in the allocation.
+    enum AllocationArea: String, CaseIterable {
+        case inflation = "Fixed income, inflation (IPCA+)"
+        case fixedRate = "Fixed income, fixed rate (prefixado)"
+        case floating = "Fixed income, floating rate (pós-fixado: CDI, Selic)"
+        case brazil = "Brazilian equities (B3 stocks, FIIs, ETFs and equity funds)"
+        case us = "US stocks and ETFs"
+        case separate = "On its own line"
+        case other = "Other (FIP and other funds, outside fixed and variable income)"
+
+        var type: String {
+            switch self {
+            case .inflation, .fixedRate, .floating: "Fixed income"
+            case .brazil, .us, .separate: "Variable income"
+            case .other: "Other"
+            }
+        }
+    }
+
+    /// Each area's value and share of the whole portfolio, over every position (no list cap). Every amount comes
+    /// formatted and raw, funds are named one by one, and `positions` lists every position with its area, so the
+    /// model can regroup with the calculate tool. Funds count by purpose: Selic and credit as floating rate,
+    /// inflation funds as IPCA+, equity funds as Brazilian equities, FIP and other funds as Other.
+    /// `separate` tickers (gold, bitcoin ETFs…) get their own line and leave their market's line.
+    func allocation(separate requested: [String], positions: Bool) -> String {
+        struct Position { var name: String; var area: AllocationArea; var value: Double; var kind: String }
+        let pricer = portfolio.bondPricer
+        let separate = requested.filter { ticker in portfolio.holdings.contains { $0.ticker == ticker } }
+        let notHeld = requested.filter { !separate.contains($0) }
+
+        var items: [Position] = portfolio.holdings.map { h in
+            let area: AllocationArea = separate.contains(h.ticker) ? .separate : h.isUS ? .us : .brazil
+            return Position(name: h.ticker, area: area, value: h.weight * portfolio.totalValue, kind: h.isUS ? "US ticker" : "B3 ticker")
+        }
+        items += portfolio.bonds.map { b in
+            let area: AllocationArea = switch b.indexer {
+            case .fixed: .fixedRate
+            case .cdi, .cdiPlus: .floating
+            case .ipca: .inflation
+            }
+            return Position(name: "\(b.kind.rawValue) \(shortIssuer(b.issuer)) \(b.indexer.describe(b.rate))", area: area, value: pricer.value(b).gross, kind: "bond")
+        }
+        var unpriced: [String] = []
+        for f in funds.holdings {
+            guard let gross = funds.value(f)?.gross else { unpriced.append(f.name); continue }
+            let purpose = funds.purpose(of: f)
+            let area: AllocationArea = switch purpose {
+            case .selic, .credit: .floating
+            case .inflation: .inflation
+            case .equities: .brazil
+            case .infrastructure, .other: .other
+            }
+            items.append(Position(name: f.name, area: area, value: gross, kind: "fund \(f.kind.label), purpose \(purpose.rawValue)"))
+        }
+        let total = items.reduce(0) { $0 + $1.value }
+        guard total > 0 else { return "The portfolio is empty or has no prices yet, so there's no allocation to show." }
+        func sum(_ rows: [Position]) -> Double { rows.reduce(0) { $0 + $1.value } }
+
+        /// "bonds R$ … (raw …), funds R$ … (raw …)" when an area mixes kinds.
+        func composition(_ rows: [Position]) -> String {
+            let groups = [("tickers", rows.filter { $0.kind.hasSuffix("ticker") }), ("bonds", rows.filter { $0.kind == "bond" }),
+                          ("funds", rows.filter { $0.kind.hasPrefix("fund") })].filter { !$0.1.isEmpty }
+            guard groups.count > 1 else { return "" }
+            return " = " + groups.map { "\($0.1.count) \($0.0) \(money(sum($0.1)))" }.joined(separator: " + ")
+        }
+        func line(_ name: String, _ rows: [Position]) -> String {
+            "- \(name): \(share(sum(rows) / total)), \(money(sum(rows)))\(composition(rows))"
+        }
+
+        var lines = [
+            "Allocation of the whole portfolio, \(money(total)), every position counted (\(portfolio.holdings.count) tickers, \(portfolio.bonds.count) bonds, \(funds.holdings.count) funds). Shares are of that total. \(Self.rawNote)",
+            "By type:",
+        ]
+        for type in ["Fixed income", "Variable income", "Other"] {
+            let rows = items.filter { $0.area.type == type }
+            if !rows.isEmpty || type != "Other" { lines.append(line(type, rows)) }
+        }
+        lines.append("Detailed:")
+        for area in AllocationArea.allCases where area != .separate {
+            let rows = items.filter { $0.area == area }
+            if rows.isEmpty, area == .other { continue }
+            var name = area.rawValue
+            let excluded = separate.filter { ticker in portfolio.holdings.contains { $0.ticker == ticker && ($0.isUS ? AllocationArea.us : .brazil) == area } }
+            if !excluded.isEmpty { name += ", excluding \(excluded.joined(separator: ", "))" }
+            lines.append(line(name, rows))
+            if area == .us { for ticker in separate { lines.append(line(ticker, items.filter { $0.name == ticker })) } }
+        }
+        let fundRows = items.filter { $0.kind.hasPrefix("fund") }
+        if !fundRows.isEmpty {
+            lines.append("Funds, one by one (they're the only positions whose area comes from their purpose):")
+            lines += fundRows.map { "- \($0.name) (\($0.kind)): counted in \($0.area.rawValue), \(money($0.value))" }
+        }
+        if positions {
+            lines.append("Every other position:")
+            lines += items.filter { !$0.kind.hasPrefix("fund") }.sorted { $0.value > $1.value }
+                .map { "- \($0.name) (\($0.kind)): \($0.area == .separate ? $0.name : $0.area.rawValue), \(money($0.value))" }
+        } else {
+            lines.append("To regroup single tickers or bonds, call portfolioAllocation again with positions true.")
+        }
+        if !notHeld.isEmpty { lines.append("Not in the portfolio: \(notHeld.joined(separator: ", ")).") }
+        if !unpriced.isEmpty { lines.append("Not counted, no price yet: \(unpriced.prefix(5).joined(separator: ", ")).") }
+        return lines.joined(separator: "\n")
+    }
+}
+
+/// Arithmetic for the model, done exactly: + - * / and parentheses over plain numbers. A small parser instead of
+/// NSExpression, which can call arbitrary functions and raises uncatchable exceptions on bad input.
+enum AICalculator {
+    struct Failure: Error { var reason: String }
+
+    static func evaluate(_ expression: String) throws -> Double {
+        var parser = Parser(Array(expression.filter { !$0.isWhitespace }))
+        let value = try parser.sum()
+        guard parser.index == parser.characters.count else { throw Failure(reason: "unexpected \"\(parser.characters[parser.index])\"") }
+        guard value.isFinite else { throw Failure(reason: "the result isn't a number (division by zero?)") }
+        return value
+    }
+
+    private struct Parser {
+        let characters: [Character]
+        var index = 0
+        init(_ characters: [Character]) { self.characters = characters }
+
+        mutating func sum() throws -> Double {
+            var value = try product()
+            while index < characters.count, "+-".contains(characters[index]) {
+                let op = characters[index]; index += 1
+                let rhs = try product()
+                value = op == "+" ? value + rhs : value - rhs
+            }
+            return value
+        }
+
+        mutating func product() throws -> Double {
+            var value = try factor()
+            while index < characters.count, "*/×÷".contains(characters[index]) {
+                let op = characters[index]; index += 1
+                let rhs = try factor()
+                value = op == "*" || op == "×" ? value * rhs : value / rhs
+            }
+            return value
+        }
+
+        mutating func factor() throws -> Double {
+            guard index < characters.count else { throw Failure(reason: "the expression ends too early") }
+            if characters[index] == "-" { index += 1; return -(try factor()) }
+            if characters[index] == "+" { index += 1; return try factor() }
+            if characters[index] == "(" {
+                index += 1
+                let value = try sum()
+                guard index < characters.count, characters[index] == ")" else { throw Failure(reason: "a parenthesis isn't closed") }
+                index += 1
+                return value
+            }
+            let start = index
+            while index < characters.count, characters[index].isNumber || characters[index] == "." { index += 1 }
+            guard index > start, let value = Double(String(characters[start..<index])) else {
+                throw Failure(reason: "expected a number at \"\(characters[start])\"; use raw numbers like 1234.56, without R$ or thousands separators")
+            }
+            return value
+        }
+    }
+
+    /// The tool's answer: the expression, the exact result and how to show it.
+    @MainActor
+    static func answer(_ expression: String, format: String?) -> String {
+        do {
+            let value = try evaluate(expression)
+            let shown = switch format {
+            case "money": value.reais
+            case "percent": value.percent
+            default: value.formatted(.number.precision(.fractionLength(0...4)).locale(Locale(identifier: "pt_BR")))
+            }
+            return "\(expression) = \(String(format: "%.4f", value)). Show it as \(shown)."
+        } catch let failure as Failure {
+            return "Couldn't calculate \"\(expression)\": \(failure.reason)."
+        } catch {
+            return "Couldn't calculate \"\(expression)\"."
         }
     }
 }
@@ -349,7 +551,51 @@ extension CymbaTool {
 @available(macOS 26, *)
 enum AITools {
     static func all(_ data: AIData, note: @escaping @MainActor @Sendable (_ label: String, _ output: String, _ seconds: Double) -> Void) -> [any Tool] {
-        [Query(data: data, note: note), Spending(data: data, note: note), Overview(data: data, note: note), Holdings(data: data, note: note)]
+        [Query(data: data, note: note), Spending(data: data, note: note), Overview(data: data, note: note), Holdings(data: data, note: note),
+         Allocation(data: data, note: note), Calculate(data: data, note: note)]
+    }
+
+    struct Allocation: CymbaTool {
+        let data: AIData
+        let note: @MainActor @Sendable (_ label: String, _ output: String, _ seconds: Double) -> Void
+        let name = "portfolioAllocation"
+        let description = AIToolbox.allocationDescription
+
+        @Generable
+        struct Arguments {
+            @Guide(description: "Tickers the user wants on their own line, like IAU for gold or IBIT for bitcoin. Leave empty otherwise.")
+            var separate: [String]?
+            @Guide(description: "List every position with its area and raw value, to move single tickers or bonds between areas")
+            var positions: Bool?
+        }
+
+        func call(arguments: Arguments) async throws -> String {
+            var dict: [String: Any] = [:]
+            dict["separate"] = arguments.separate
+            dict["positions"] = arguments.positions
+            return try await answer(name, dict)
+        }
+    }
+
+    struct Calculate: CymbaTool {
+        let data: AIData
+        let note: @MainActor @Sendable (_ label: String, _ output: String, _ seconds: Double) -> Void
+        let name = "calculate"
+        let description = AIToolbox.calculateDescription
+
+        @Generable
+        struct Arguments {
+            @Guide(description: "Arithmetic over raw numbers from the tools, like (247928.63 + 160041.86) / 1342603.91")
+            var expression: String
+            @Guide(description: "How to show the result: money (reais), percent (the result is a fraction of 1) or number", .anyOf(["money", "percent", "number"]))
+            var format: String?
+        }
+
+        func call(arguments: Arguments) async throws -> String {
+            var dict: [String: Any] = ["expression": arguments.expression]
+            dict["format"] = arguments.format
+            return try await answer(name, dict)
+        }
     }
 
     /// The query tool: its arguments are the schema of a transaction, as far as the model needs to know it.
